@@ -1,0 +1,4 @@
+$kind: collection
+description: API sederhana untuk mengelola data pengguna, dibangun untuk latihan Pengembangan Aplikasi Web.
+variables:
+  baseUrl: /

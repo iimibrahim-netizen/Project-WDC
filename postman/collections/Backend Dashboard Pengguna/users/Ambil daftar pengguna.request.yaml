@@ -1,0 +1,11 @@
+$kind: http-request
+description: Mengembalikan seluruh data pengguna. Bisa disaring dengan query parameter q untuk mencari berdasarkan username.
+url: "{{baseUrl}}/users?q=string"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  q: string
+settings: {}
+examples: ./.resources/Ambil daftar pengguna.resources/examples
+order: 2000

@@ -1,0 +1,39 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/users"
+  method: POST
+  headers:
+    Content-Type: application/json
+    Accept: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "name": "string",
+        "username": "string",
+        "email": "string",
+        "password": "string",
+        "peran": "admin",
+        "alamat": null
+      }
+response:
+  statusCode: 201
+  statusText: Created
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "id": 4732,
+        "name": "string",
+        "username": "string",
+        "email": "string",
+        "peran": "pengguna",
+        "alamat": {
+          "jalan": "string",
+          "kota": "string",
+          "kode_pos": "string"
+        }
+      }
+order: 1000

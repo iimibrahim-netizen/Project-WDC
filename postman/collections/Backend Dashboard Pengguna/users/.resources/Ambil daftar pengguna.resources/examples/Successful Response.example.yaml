@@ -1,0 +1,43 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/users?q=string"
+  method: GET
+  headers:
+    Accept: application/json
+  queryParams:
+    q: string
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "id": 1229,
+          "name": "string",
+          "username": "string",
+          "email": "string",
+          "peran": "admin",
+          "alamat": {
+            "jalan": "string",
+            "kota": "string",
+            "kode_pos": "string"
+          }
+        },
+        {
+          "id": 3518,
+          "name": "string",
+          "username": "string",
+          "email": "string",
+          "peran": "pengguna",
+          "alamat": {
+            "jalan": "string",
+            "kota": "string",
+            "kode_pos": "string"
+          }
+        }
+      ]
+order: 1000
