@@ -1,11 +1,14 @@
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Request
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-from pydantic import BaseModel
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from enum import Enum
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+import models
+import schemas
+from database import get_db
 
 app = FastAPI(
     title="Backend Dashboard Pengguna",
@@ -13,97 +16,15 @@ app = FastAPI(
         "API sederhana untuk mengelola data pengguna, dibangun "
         "untuk latihan Pengembangan Aplikasi Web."
     ),
-    version="1.0.0",
+    version="2.0.0",
 )
-
-limiter = Limiter(key_func=get_remote_address)
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-    ],
+    allow_origins=["http://localhost:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-class PeranPengguna(str, Enum):
-    admin = "admin"
-    pengguna = "pengguna"
-
-
-class Alamat(BaseModel):
-    jalan: str
-    kota: str
-    kode_pos: str
-
-
-class UserIn(BaseModel):
-    name: str
-    username: str
-    email: str
-    password: str
-    peran: PeranPengguna = PeranPengguna.pengguna
-    alamat: Optional[Alamat] = None
-
-
-class UserOut(BaseModel):
-    id: int
-    name: str
-    username: str
-    email: str
-    peran: PeranPengguna = PeranPengguna.pengguna
-    alamat: Optional[Alamat] = None
-
-
-# Diubah dari user_db menjadi users_db agar cocok dengan fungsi di bawah
-users_db = [
-    {
-        "id": 1,
-        "name": "Leanne Graham",
-        "username": "Bret",
-        "email": "Sincere@april.biz",
-        "peran": "pengguna",
-        "alamat": {"jalan": "Jl. Kuba 7", "kota": "Jakarta", "kode_pos": "12345"},
-    },
-    {
-        "id": 2,
-        "name": "Ervin Howell",
-        "username": "Antonette",
-        "email": "Shanna@melissa.tv",
-        "peran": "pengguna",
-        "alamat": {"jalan": "Jl. Merdeka 10", "kota": "Bandung", "kode_pos": "40123"},
-    },
-    {
-        "id": 3,
-        "name": "Clementine Bauch",
-        "username": "Samantha",
-        "email": "Nathan@yesenia.net",
-        "peran": "pengguna",
-        "alamat": {"jalan": "Jl. Diponegoro 5", "kota": "Semarang", "kode_pos": "50241"},
-    },
-    {
-        "id": 4,
-        "name": "Patricia Lebsack",
-        "username": "Karianne",
-        "email": "Julianne.OConner@kory.org",
-        "peran": "admin",
-        "alamat": {"jalan": "Jl. Sudirman 88", "kota": "Surabaya", "kode_pos": "60271"},
-    },
-    {
-        "id": 5,
-        "name": "Chelsey Dietrich",
-        "username": "Kamren",
-        "email": "Lucio_Hettinger@annie.ca",
-        "peran": "pengguna",
-        "alamat": {"jalan": "Jl. Gatot Subroto 3", "kota": "Yogyakarta", "kode_pos": "55111"},
-    },
-]
 
 
 @app.get("/", tags=["Root"])
@@ -111,61 +32,108 @@ def baca_root():
     return {"pesan": "Backend FastAPI berjalan"}
 
 
-@app.get(
-    "/users",
-    tags=["Users"],
-    response_model=list[UserOut],
-    summary="Ambil daftar pengguna",
-    description=(
-        "Mengembalikan seluruh data pengguna. Bisa disaring "
-        "dengan query parameter q untuk mencari berdasarkan username."
-    ),
-)
-@limiter.limit("3/10seconds")
-def baca_semua_pengguna(request: Request, q: Optional[str] = None):
+@app.get("/users", response_model=list[schemas.UserRead], tags=["Users"])
+def baca_semua_pengguna(
+    q: Optional[str] = None, db: Session = Depends(get_db)
+):
+    stmt = select(models.User)
     if q:
-        kata_kunci = q.lower()
-        hasil = [
-            u for u in users_db
-            if kata_kunci in u["username"].lower() or kata_kunci in u["name"].lower()
-        ]
-        return hasil
-    return users_db
+        pola = f"%{q}%"
+        stmt = stmt.where(
+            or_(
+                models.User.name.ilike(pola),
+                models.User.username.ilike(pola),
+            )
+        )
+    return db.scalars(stmt).all()
 
 
 @app.get(
-    "/users/{user_id}",
-    tags=["Users"],
-    response_model=UserOut,
-    summary="Ambil satu pengguna",
-    description=(
-        "Mengembalikan satu pengguna berdasarkan id. "
-        "Mengembalikan 404 kalau id tidak ditemukan."
-    ),
+    "/users/{user_id}", response_model=schemas.UserRead, tags=["Users"]
 )
-def baca_satu_pengguna(user_id: int):
-    for user in users_db:
-        if user["id"] == user_id:
-            return user
-    raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan")
+def baca_satu_pengguna(user_id: int, db: Session = Depends(get_db)):
+    user = db.get(models.User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="Pengguna tidak ditemukan"
+        )
+    return user
 
 
 @app.post(
     "/users",
+    response_model=schemas.UserRead,
     status_code=201,
     tags=["Users"],
-    response_model=UserOut,
-    summary="Tambah pengguna baru",
-    description=(
-        "Menerima data pengguna baru (termasuk password), dan "
-        "mengembalikan data pengguna TANPA password."
-    ),
 )
-def tambah_pengguna(user: UserIn):
-    id_baru = max(u["id"] for u in users_db) + 1
-    pengguna_baru = {
-        "id": id_baru,
-        **user.model_dump(),
-    }
-    users_db.append(pengguna_baru)
-    return pengguna_baru
+def tambah_pengguna(
+    data: schemas.UserCreate, db: Session = Depends(get_db)
+):
+    user = models.User(**data.model_dump())
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Username sudah dipakai"
+        )
+    db.refresh(user)
+    return user
+
+
+@app.post(
+    "/orders",
+    response_model=schemas.OrderRead,
+    status_code=201,
+    tags=["Orders"],
+)
+def buat_pesanan(
+    data: schemas.OrderCreate, db: Session = Depends(get_db)
+):
+    user = db.get(models.User, data.user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="Pengguna tidak ditemukan"
+        )
+
+    order = models.Order(**data.model_dump())
+    db.add(order)
+    db.flush()
+
+    user.saldo -= data.total
+    if user.saldo < 0:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Saldo tidak cukup")
+
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.get("/orders", response_model=list[schemas.OrderRead], tags=["Orders"])
+def baca_semua_pesanan(db: Session = Depends(get_db)):
+    return db.scalars(select(models.Order)).all()
+
+
+@app.get(
+    "/users-dengan-pesanan",
+    response_model=list[schemas.UserWithOrders],
+    tags=["Users"],
+)
+def users_dengan_pesanan(db: Session = Depends(get_db)):
+    stmt = select(models.User).options(
+        selectinload(models.User.orders)
+    )
+    return db.scalars(stmt).all()
+
+@app.get(
+    "/users-dengan-pesanan",
+    response_model=list[schemas.UserWithOrders],
+    tags=["Users"],
+)
+def users_dengan_pesanan(db: Session = Depends(get_db)):
+    stmt = select(models.User).options(
+        selectinload(models.User.orders)
+    )
+    return db.scalars(stmt).all()
